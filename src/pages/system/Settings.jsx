@@ -48,23 +48,31 @@ export const Settings = () => {
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const fileInputRef = useRef(null);
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
     if (!form.workshopName.trim()) {
       showError('Validasi Gagal', 'Nama bengkel tidak boleh kosong.');
       return;
     }
-    updateSettings({
-      ...form,
-      defaultMinStock: Number(form.defaultMinStock) || 10,
-    });
-    showSuccess('Pengaturan Disimpan', 'Konfigurasi bengkel berhasil diperbarui.');
+    try {
+      await updateSettings({
+        ...form,
+        defaultMinStock: Number(form.defaultMinStock) || 10,
+      });
+      showSuccess('Pengaturan Disimpan', 'Konfigurasi bengkel berhasil diperbarui.');
+    } catch (err) {
+      showError('Gagal Menyimpan', err.userMessage || err.message);
+    }
   };
 
-  const handleReset = () => {
-    resetDemoData();
-    setIsResetModalOpen(false);
-    showSuccess('Data Direset', 'Semua data dan pengaturan telah dikembalikan ke sampel demo awal.');
+  const handleReset = async () => {
+    try {
+      await resetDemoData();
+      setIsResetModalOpen(false);
+      showSuccess('Data Direset', 'Semua data dan pengaturan telah dikembalikan ke sampel demo awal.');
+    } catch (err) {
+      showError('Gagal Mereset Data', err.userMessage || err.message);
+    }
   };
 
   const handleFileChange = (e) => {
@@ -72,12 +80,12 @@ export const Settings = () => {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
-        importDataJSON(event.target.result);
+        await importDataJSON(event.target.result);
         showSuccess('Restorasi Sukses', 'Data cadangan JSON berhasil diimpor ke sistem!');
       } catch (err) {
-        showError('Gagal Membaca File', err.message);
+        showError('Gagal Membaca File', err.userMessage || err.message);
       }
     };
     reader.readAsText(file);

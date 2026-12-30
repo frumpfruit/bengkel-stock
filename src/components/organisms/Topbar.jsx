@@ -22,8 +22,8 @@ import { Avatar } from '../atoms/Avatar';
 import { IconButton } from '../atoms/IconButton';
 
 export const Topbar = ({ isCollapsed, setIsMobileOpen, onOpenNewPartModal }) => {
-  const { settings, stats, spareParts, toggleDarkMode, resetDemoData, currentUser, logout } = useStock();
-  const { showSuccess } = useToast();
+  const { settings, stats, spareParts, toggleDarkMode, resetDemoData, currentUser, isAdmin, logout } = useStock();
+  const { showSuccess, showError } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -71,6 +71,9 @@ export const Topbar = ({ isCollapsed, setIsMobileOpen, onOpenNewPartModal }) => 
     const path = location.pathname;
     if (path === '/') return [{ label: 'Dashboard' }, { label: 'Overview' }];
     if (path === '/inventory/parts') return [{ label: 'Inventory' }, { label: 'Data Spare Part' }];
+    if (path === '/inventory/parts/add') return [{ label: 'Inventory' }, { label: 'Tambah Spare Part' }];
+    if (path.endsWith('/edit')) return [{ label: 'Inventory' }, { label: 'Ubah Spare Part' }];
+    if (path.startsWith('/inventory/parts/')) return [{ label: 'Inventory' }, { label: 'Detail Spare Part' }];
     if (path === '/inventory/categories') return [{ label: 'Inventory' }, { label: 'Kategori Spare Part' }];
     if (path === '/inventory/locations') return [{ label: 'Inventory' }, { label: 'Lokasi Gudang & Rak' }];
     if (path === '/transactions/incoming') return [{ label: 'Transaction' }, { label: 'Barang Masuk (Inbound)' }];
@@ -116,7 +119,7 @@ export const Topbar = ({ isCollapsed, setIsMobileOpen, onOpenNewPartModal }) => 
             setShowDropdown={setShowSearchDropdown}
             onSelectResult={(item) => {
               setSearchQuery('');
-              navigate('/inventory/parts', { state: { search: item.name } });
+              navigate(`/inventory/parts?q=${encodeURIComponent(item.name)}`);
             }}
           />
         </div>
@@ -194,15 +197,17 @@ export const Topbar = ({ isCollapsed, setIsMobileOpen, onOpenNewPartModal }) => 
                             Sisa: <strong className={part.status === 'Habis' ? 'text-red-600' : 'text-amber-600'}>{part.stock} {part.unit}</strong> (Min: {part.minStock})
                           </p>
                         </div>
-                        <button
-                          onClick={() => {
-                            setShowNotifDropdown(false);
-                            navigate('/transactions/incoming', { state: { selectedPartId: part.id } });
-                          }}
-                          className="px-2.5 py-1 text-[11px] font-semibold text-red-600 dark:text-red-300 bg-red-50 hover:bg-red-100 dark:bg-red-500/15 dark:hover:bg-red-500/25 rounded-lg transition-colors flex-shrink-0"
-                        >
-                          Restock
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => {
+                              setShowNotifDropdown(false);
+                              navigate('/transactions/incoming', { state: { selectedPartId: part.id } });
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-semibold text-red-600 dark:text-red-300 bg-red-50 hover:bg-red-100 dark:bg-red-500/15 dark:hover:bg-red-500/25 rounded-lg transition-colors flex-shrink-0"
+                          >
+                            Restock
+                          </button>
+                        )}
                       </div>
                     ))
                   ) : (
@@ -248,29 +253,37 @@ export const Topbar = ({ isCollapsed, setIsMobileOpen, onOpenNewPartModal }) => 
                   </span>
                 </div>
                 <div className="py-1.5 space-y-1">
-                  <Link
-                    to="/settings"
-                    onClick={() => setShowProfileDropdown(false)}
-                    className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 rounded-xl transition-colors"
-                  >
-                    <Settings className="w-4 h-4 text-slate-400" />
-                    Pengaturan Sistem
-                  </Link>
-                  <button
-                    onClick={() => {
-                      setShowProfileDropdown(false);
-                      if (window.confirm('Reset data ke sampel awal? Perubahan yang belum dicadangkan akan hilang.')) {
-                        resetDemoData();
-                        showSuccess('Data Berhasil Direset', 'Semua data kembali ke konfigurasi demo bawaan.');
-                      }
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 rounded-xl transition-colors"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    Reset Data Demo
-                  </button>
+                  {isAdmin && (
+                    <>
+                      <Link
+                        to="/settings"
+                        onClick={() => setShowProfileDropdown(false)}
+                        className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 rounded-xl transition-colors"
+                      >
+                        <Settings className="w-4 h-4 text-slate-400" />
+                        Pengaturan Sistem
+                      </Link>
+                      <button
+                        onClick={async () => {
+                          setShowProfileDropdown(false);
+                          if (window.confirm('Reset data ke sampel awal? Perubahan yang belum dicadangkan akan hilang.')) {
+                            try {
+                              await resetDemoData();
+                              showSuccess('Data Berhasil Direset', 'Semua data kembali ke konfigurasi demo bawaan.');
+                            } catch (err) {
+                              showError('Gagal Reset Data', err.userMessage || err.message);
+                            }
+                          }
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 rounded-xl transition-colors"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                        Reset Data Demo
+                      </button>
 
-                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                      <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                    </>
+                  )}
 
                   {/* Keluar / Logout Button */}
                   <button

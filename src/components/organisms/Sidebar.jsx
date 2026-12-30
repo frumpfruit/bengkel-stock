@@ -48,9 +48,10 @@ export const Sidebar = ({ isCollapsed, setIsCollapsed, isMobileOpen, setIsMobile
     },
     {
       title: 'Transaction',
+      adminOnly: true,
       items: [
-        { label: 'Barang Masuk', to: '/transactions/incoming', icon: ArrowDownLeft },
-        { label: 'Barang Keluar', to: '/transactions/outgoing', icon: ArrowUpRight },
+        { label: 'Barang Masuk', to: '/transactions/incoming', icon: ArrowDownLeft, adminOnly: true },
+        { label: 'Barang Keluar', to: '/transactions/outgoing', icon: ArrowUpRight, adminOnly: true },
       ],
     },
     {
@@ -62,11 +63,17 @@ export const Sidebar = ({ isCollapsed, setIsCollapsed, isMobileOpen, setIsMobile
     },
     {
       title: 'System',
+      adminOnly: true,
       items: [
-        { label: 'Pengaturan', to: '/settings', icon: Settings },
+        { label: 'Pengaturan', to: '/settings', icon: Settings, adminOnly: true },
       ],
     },
-  ];
+  ]
+    .filter((section) => isAdmin || !section.adminOnly)
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => isAdmin || !item.adminOnly),
+    }));
 
   const handleLinkClick = () => {
     if (window.innerWidth < 1024) {

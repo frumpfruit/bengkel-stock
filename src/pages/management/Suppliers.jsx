@@ -22,11 +22,13 @@ import { IconButton } from '../../components/atoms/IconButton';
 import { FormField } from '../../components/molecules/FormField';
 import { EmptyState } from '../../components/molecules/EmptyState';
 import { ConfirmDialog } from '../../components/molecules/ConfirmDialog';
+import { ApiErrorState } from '../../components/molecules/ApiErrorState';
+import { Skeleton } from '../../components/atoms/Skeleton';
 import { Modal } from '../../components/organisms/Modal';
 import { PageHeader } from '../../components/templates/PageHeader';
 
 export const Suppliers = () => {
-  const { suppliers, spareParts, addSupplier, updateSupplier, deleteSupplier, isAdmin } = useStock();
+  const { suppliers, spareParts, addSupplier, updateSupplier, deleteSupplier, isAdmin, queries } = useStock();
   const { showSuccess, showError } = useToast();
 
   const [search, setSearch] = useState('');
@@ -78,7 +80,7 @@ export const Suppliers = () => {
     setIsDeleteModalOpen(true);
   };
 
-  const handleSubmitAdd = (e) => {
+  const handleSubmitAdd = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       showError('Validasi Gagal', 'Nama distributor/supplier wajib diisi.');
@@ -89,15 +91,19 @@ export const Suppliers = () => {
       .map((c) => c.trim())
       .filter(Boolean);
 
-    addSupplier({
-      ...formData,
-      suppliedCategories: categoriesArray,
-    });
-    showSuccess('Supplier Ditambahkan', `Distributor "${formData.name}" berhasil dicatat.`);
-    setIsAddModalOpen(false);
+    try {
+      await addSupplier({
+        ...formData,
+        suppliedCategories: categoriesArray,
+      });
+      showSuccess('Supplier Ditambahkan', `Distributor "${formData.name}" berhasil dicatat.`);
+      setIsAddModalOpen(false);
+    } catch (err) {
+      showError('Gagal Menyimpan', err.userMessage || err.message);
+    }
   };
 
-  const handleSubmitEdit = (e) => {
+  const handleSubmitEdit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       showError('Validasi Gagal', 'Nama distributor/supplier wajib diisi.');
@@ -108,19 +114,27 @@ export const Suppliers = () => {
       .map((c) => c.trim())
       .filter(Boolean);
 
-    updateSupplier(activeSupplier.id, {
-      ...formData,
-      suppliedCategories: categoriesArray,
-    });
-    showSuccess('Data Diperbarui', `Informasi distributor "${formData.name}" berhasil disimpan.`);
-    setIsEditModalOpen(false);
+    try {
+      await updateSupplier(activeSupplier.id, {
+        ...formData,
+        suppliedCategories: categoriesArray,
+      });
+      showSuccess('Data Diperbarui', `Informasi distributor "${formData.name}" berhasil disimpan.`);
+      setIsEditModalOpen(false);
+    } catch (err) {
+      showError('Gagal Memperbarui', err.userMessage || err.message);
+    }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!activeSupplier) return;
-    deleteSupplier(activeSupplier.id);
-    showSuccess('Supplier Dihapus', `Supplier "${activeSupplier.name}" telah dihapus.`);
-    setIsDeleteModalOpen(false);
+    try {
+      await deleteSupplier(activeSupplier.id);
+      showSuccess('Supplier Dihapus', `Supplier "${activeSupplier.name}" telah dihapus.`);
+      setIsDeleteModalOpen(false);
+    } catch (err) {
+      showError('Gagal Menghapus', err.userMessage || err.message);
+    }
   };
 
   const getWhatsAppUrl = (phone) => {
@@ -167,7 +181,20 @@ export const Suppliers = () => {
       </Card>
 
       {/* Grid of Suppliers */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      {queries?.suppliers?.isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-56 rounded-3xl" />
+          ))}
+        </div>
+      ) : queries?.suppliers?.isError ? (
+        <ApiErrorState
+          title="Gagal Memuat Daftar Supplier"
+          message={queries.suppliers.error?.userMessage || 'Server API tidak merespons.'}
+          onRetry={() => queries.suppliers.refetch()}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filteredSuppliers.map((sup) => {
           const suppliedParts = spareParts.filter((p) => p.supplierId === sup.id);
 
@@ -267,13 +294,14 @@ export const Suppliers = () => {
           );
         })}
       </div>
+      )}
 
-      {filteredSuppliers.length === 0 && (
+      {!queries?.suppliers?.isLoading && !queries?.suppliers?.isError && filteredSuppliers.length === 0 && (
         <EmptyState
           title="Distributor tidak ditemukan"
           description="Coba gunakan kata kunci pencarian lain atau tambahkan supplier rekanan baru."
-          actionText="Tambah Supplier Baru"
-          onAction={handleOpenAdd}
+          actionText={isAdmin ? "Tambah Supplier Baru" : undefined}
+          onAction={isAdmin ? handleOpenAdd : undefined}
         />
       )}
 

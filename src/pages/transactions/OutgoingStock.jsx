@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -7,7 +7,10 @@ import {
   CheckCircle2,
   Trash2,
   AlertOctagon,
-  Car
+  Car,
+  Eye,
+  MapPin,
+  Calculator
 } from 'lucide-react';
 import { useStock } from '../../context/StockContext';
 import { useToast } from '../../context/ToastContext';
@@ -21,20 +24,24 @@ import { IconButton } from '../../components/atoms/IconButton';
 import { StockStatusBadge } from '../../components/atoms/Badge';
 import { FormField } from '../../components/molecules/FormField';
 import { ConfirmDialog } from '../../components/molecules/ConfirmDialog';
+import { ApiErrorState } from '../../components/molecules/ApiErrorState';
 import { Modal } from '../../components/organisms/Modal';
+import { TransactionDetailModal } from '../../components/organisms/TransactionDetailModal';
 import { DataTable } from '../../components/organisms/DataTable';
 import { PageHeader } from '../../components/templates/PageHeader';
 
 export const OutgoingStock = () => {
   const {
     spareParts,
+    locations,
     transactions,
     recordOutgoingStock,
     deleteTransaction,
-    settings,
+    queries,
+    isMutating,
   } = useStock();
 
-  const { showSuccess, showError, showWarning } = useToast();
+  const { showSuccess, showError } = useToast();
   const routeLocation = useLocation();
 
   const initialPartId = routeLocation.state?.selectedPartId || (spareParts[0]?.id || '');
@@ -51,11 +58,33 @@ export const OutgoingStock = () => {
     handledBy: 'Mekanik Danu',
   });
 
+  useEffect(() => {
+    if (!formData.sparePartId && spareParts.length > 0) {
+      const available = spareParts.find((p) => Number(p.stock) > 0) || spareParts[0];
+      setFormData((prev) => ({
+        ...prev,
+        sparePartId: available.id,
+      }));
+    }
+  }, [spareParts, formData.sparePartId]);
+
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 5;
+  const [businessError, setBusinessError] = useState('');
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [activeTrx, setActiveTrx] = useState(null);
 
   const selectedPart = spareParts.find((p) => p.id === formData.sparePartId) || spareParts[0];
+  const selectedLocation = selectedPart
+    ? locations.find((l) => l.id === selectedPart.locationId)
+    : null;
+  const qtyNum = Number(formData.quantity) || 0;
+  const effectiveUnitPrice = Number(formData.unitPrice) || Number(selectedPart?.sellPrice) || 0;
+  const projectedTotal = Math.max(0, qtyNum) * effectiveUnitPrice;
+  const projectedRemaining = (Number(selectedPart?.stock) || 0) - qtyNum;
+  const exceedsStock = Boolean(selectedPart && qtyNum > Number(selectedPart.stock));
 
   const handlePartChange = (partId) => {
     const part = spareParts.find((p) => p.id === partId);
@@ -76,33 +105,40 @@ export const OutgoingStock = () => {
     );
   });
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setBusinessError('');
     if (!formData.sparePartId) {
-      showError('Gagal', 'Pilih spare part yang akan dikeluarkan.');
+      const msg = 'Pilih spare part yang akan dikeluarkan.';
+      setBusinessError(msg);
+      showError('Gagal', msg);
       return;
     }
     const qty = Number(formData.quantity);
     if (isNaN(qty) || qty <= 0) {
-      showError('Jumlah Tidak Valid', 'Jumlah barang keluar harus minimal 1 unit.');
+      const msg = 'Jumlah barang keluar harus minimal 1 unit.';
+      setBusinessError(msg);
+      showError('Jumlah Tidak Valid', msg);
       return;
     }
 
     if (!selectedPart || Number(selectedPart.stock) < qty) {
-      showError(
-        'Stok Tidak Cukup!',
-        `Stok ${selectedPart?.name} saat ini hanya tersisa ${selectedPart?.stock} ${selectedPart?.unit}. Anda meminta ${qty} unit.`
-      );
+      const msg = `Stok ${selectedPart?.name} saat ini hanya tersisa ${selectedPart?.stock} ${selectedPart?.unit}. Anda meminta ${qty} unit.`;
+      setBusinessError(msg);
+      showError('Pengeluaran Ditolak (Stok Tidak Cukup)', msg);
       return;
     }
 
     if (!formData.customerVehicle.trim()) {
-      showWarning('Perhatian', 'Harap isi plat nomor kendaraan atau keperluan pengeluaran.');
+      const msg = 'Plat nomor kendaraan atau keperluan servis wajib diisi.';
+      setBusinessError(msg);
+      showError('Validasi Gagal', msg);
+      return;
     }
 
     try {
       const price = Number(formData.unitPrice) || selectedPart?.sellPrice || 0;
-      recordOutgoingStock({
+      await recordOutgoingStock({
         ...formData,
         quantity: qty,
         unitPrice: price,
@@ -110,8 +146,7 @@ export const OutgoingStock = () => {
 
       showSuccess(
         'Barang Keluar Berhasil!',
-        `${qty} ${selectedPart?.unit} ${selectedPart?.name} telah dikeluarkan dari gudang.`,
-        true
+        `${qty} ${selectedPart?.unit} ${selectedPart?.name} telah dikeluarkan dari gudang.`
       );
 
       setFormData((prev) => ({
@@ -122,19 +157,32 @@ export const OutgoingStock = () => {
         notes: 'Penggantian suku cadang servis berkala',
       }));
     } catch (err) {
-      showError('Pengeluaran Ditolak', err.message);
+      const msg = err.userMessage || err.message;
+      setBusinessError(msg);
+      showError('Pengeluaran Ditolak', msg);
     }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!activeTrx) return;
-    deleteTransaction(activeTrx.id);
-    showSuccess(
-      'Transaksi Dibatalkan',
-      `Catatan barang keluar ${activeTrx.id} dibatalkan dan stok dikembalikan ke rak.`
-    );
-    setIsDeleteModalOpen(false);
+    try {
+      await deleteTransaction(activeTrx.id);
+      showSuccess(
+        'Transaksi Dibatalkan',
+        `Catatan barang keluar ${activeTrx.id} dibatalkan dan stok dikembalikan ke rak.`
+      );
+      setIsDeleteModalOpen(false);
+    } catch (err) {
+      showError('Gagal Membatalkan', err.userMessage || err.message);
+    }
   };
+
+  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedTransactions = filteredTransactions.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  );
 
   const historyColumns = [
     {
@@ -202,15 +250,26 @@ export const OutgoingStock = () => {
       key: 'actions',
       align: 'right',
       render: (trx) => (
-        <IconButton
-          icon={Trash2}
-          variant="danger"
-          title="Batalkan & Kembalikan ke Stok"
-          onClick={() => {
-            setActiveTrx(trx);
-            setIsDeleteModalOpen(true);
-          }}
-        />
+        <div className="flex items-center justify-end gap-1">
+          <IconButton
+            icon={Eye}
+            variant="blue"
+            title="Lihat Detail Transaksi"
+            onClick={() => {
+              setActiveTrx(trx);
+              setIsDetailModalOpen(true);
+            }}
+          />
+          <IconButton
+            icon={Trash2}
+            variant="danger"
+            title="Batalkan & Kembalikan ke Stok"
+            onClick={() => {
+              setActiveTrx(trx);
+              setIsDeleteModalOpen(true);
+            }}
+          />
+        </div>
       ),
     },
   ];
@@ -236,7 +295,16 @@ export const OutgoingStock = () => {
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4.5">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4.5">
+            {businessError && (
+              <div className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex items-start gap-2.5">
+                <AlertOctagon className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                <div>
+                  <strong className="block">Transaksi Ditolak (Aturan Bisnis):</strong>
+                  <span>{businessError}</span>
+                </div>
+              </div>
+            )}
             <FormField label="Pilih Suku Cadang" required>
               <Select
                 value={formData.sparePartId}
@@ -252,8 +320,8 @@ export const OutgoingStock = () => {
 
             {selectedPart && (
               <div
-                className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
-                  selectedPart.stock <= 0
+                className={`p-3.5 rounded-2xl border text-xs space-y-2 ${
+                  selectedPart.stock <= 0 || exceedsStock
                     ? 'bg-red-50/70 border-red-200 dark:bg-red-500/10 dark:border-red-500/25'
                     : selectedPart.stock <= selectedPart.minStock
                     ? 'bg-amber-50/70 border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/25'
@@ -278,6 +346,35 @@ export const OutgoingStock = () => {
                   </div>
                 </div>
 
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 font-medium">Lokasi Rak:</span>
+                  <span className="text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1">
+                    <MapPin className="w-3 h-3 text-slate-400" />
+                    {selectedLocation?.name || 'Gudang'}
+                  </span>
+                </div>
+
+                <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    <Calculator className="w-3.5 h-3.5 text-red-500" />
+                    <span>Hitung Otomatis</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Estimasi Sisa Stok:</span>
+                    <strong className={exceedsStock ? 'text-red-600' : 'text-slate-900 dark:text-white'}>
+                      {exceedsStock
+                        ? `${projectedRemaining} ${selectedPart.unit} (Melebihi Stok!)`
+                        : `${projectedRemaining} ${selectedPart.unit}`}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Total Nilai Keluar:</span>
+                    <strong className="text-slate-900 dark:text-white">
+                      Rp {projectedTotal.toLocaleString('id-ID')}
+                    </strong>
+                  </div>
+                </div>
+
                 {selectedPart.stock <= 0 && (
                   <div className="flex items-center gap-1.5 text-xs text-red-600 font-bold pt-1">
                     <AlertOctagon className="w-4 h-4 flex-shrink-0" />
@@ -291,12 +388,12 @@ export const OutgoingStock = () => {
               <FormField label="Jumlah Keluar" required>
                 <Input
                   type="number"
-                  min="1"
-                  max={selectedPart ? selectedPart.stock : undefined}
-                  required
                   disabled={!selectedPart || selectedPart.stock <= 0}
                   value={formData.quantity}
-                  onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
+                  onChange={(e) => {
+                    setBusinessError('');
+                    setFormData({ ...formData, quantity: e.target.value });
+                  }}
                 />
               </FormField>
 
@@ -396,21 +493,47 @@ export const OutgoingStock = () => {
             <div className="w-full sm:w-64">
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Cari part, nopol, bukti..."
                 icon={Search}
               />
             </div>
           </div>
 
-          <DataTable
-            columns={historyColumns}
-            data={filteredTransactions}
-            emptyTitle="Belum ada transaksi barang keluar"
-            emptyDescription="Gunakan formulir di sebelah kiri untuk mencatat penggunaan suku cadang kendaraan."
-          />
+          {queries?.transactions?.isError ? (
+            <ApiErrorState
+              title="Gagal Memuat Riwayat Transaksi"
+              message={queries.transactions.error?.userMessage || 'Server API tidak merespons.'}
+              onRetry={() => queries.transactions.refetch()}
+            />
+          ) : (
+            <DataTable
+              columns={historyColumns}
+              data={paginatedTransactions}
+              isLoading={Boolean(queries?.transactions?.isLoading) || isMutating}
+              pagination={{
+                page: safePage,
+                pageSize: PAGE_SIZE,
+                totalItems: filteredTransactions.length,
+                totalPages,
+                onPageChange: setPage,
+              }}
+              emptyTitle="Belum ada transaksi barang keluar"
+              emptyDescription="Gunakan formulir di sebelah kiri untuk mencatat penggunaan suku cadang kendaraan."
+            />
+          )}
         </Card>
       </div>
+
+      {/* Modal Detail Transaksi Berelasi */}
+      <TransactionDetailModal
+        isOpen={isDetailModalOpen}
+        onClose={() => setIsDetailModalOpen(false)}
+        transaction={activeTrx}
+      />
 
       {/* Modal Confirm Rollback */}
       <Modal

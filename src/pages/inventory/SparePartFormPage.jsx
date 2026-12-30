@@ -27,7 +27,8 @@ export const SparePartFormPage = ({ isEdit = false }) => {
     suppliers,
     addSparePart,
     updateSparePart,
-    isAdmin,
+    queries,
+    isMutating,
   } = useStock();
   const { showSuccess, showError } = useToast();
 
@@ -77,7 +78,15 @@ export const SparePartFormPage = ({ isEdit = false }) => {
     }
   }, [isEdit, existingPart, categories, locations, suppliers, spareParts.length]);
 
-  // Penanganan ID tidak ditemukan jika URL edit dibuka dengan ID ngawur (SOAL 03)
+  // Penanganan loading atau ID tidak ditemukan jika URL edit dibuka dengan ID ngawur (SOAL 03)
+  if (isEdit && queries?.spareParts?.isLoading) {
+    return (
+      <div className="min-h-[50vh] flex items-center justify-center p-6 text-xs text-slate-400">
+        Memuat data spare part dari server API...
+      </div>
+    );
+  }
+
   if (isEdit && !existingPart) {
     return (
       <div className="min-h-[70vh] flex items-center justify-center p-6">
@@ -111,7 +120,7 @@ export const SparePartFormPage = ({ isEdit = false }) => {
     );
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!formData.name.trim() || !formData.code.trim()) {
@@ -127,14 +136,18 @@ export const SparePartFormPage = ({ isEdit = false }) => {
       sellPrice: Number(formData.sellPrice) || 0,
     };
 
-    if (isEdit) {
-      updateSparePart(existingPart.id, payload);
-      showSuccess('Data Diperbarui', `Spare part "${formData.name}" berhasil diperbarui.`);
-      navigate(`/inventory/parts/${existingPart.id}`);
-    } else {
-      const created = addSparePart(payload);
-      showSuccess('Berhasil!', `Spare part "${formData.name}" berhasil ditambahkan.`);
-      navigate(`/inventory/parts/${created.id}`);
+    try {
+      if (isEdit) {
+        await updateSparePart(existingPart.id, payload);
+        showSuccess('Data Diperbarui', `Spare part "${formData.name}" berhasil diperbarui.`);
+        navigate(`/inventory/parts/${existingPart.id}`);
+      } else {
+        const created = await addSparePart(payload);
+        showSuccess('Berhasil!', `Spare part "${formData.name}" berhasil ditambahkan.`);
+        navigate(`/inventory/parts/${created.id}`);
+      }
+    } catch (err) {
+      showError('Gagal Menyimpan', err.userMessage || err.message);
     }
   };
 

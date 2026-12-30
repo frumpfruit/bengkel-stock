@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './api/queryClient';
 import { StockProvider, useStock } from './context/StockContext';
 import { ToastProvider } from './context/ToastContext';
 import { DashboardLayout } from './components/templates/DashboardLayout';
@@ -46,7 +48,7 @@ const AppRoutes = () => {
 
   // When authenticated, render Dashboard Layout and protected routes
   return (
-    <DashboardLayout onOpenNewPartModal={handleOpenAddPart}>
+    <DashboardLayout onOpenNewPartModal={isAdmin ? handleOpenAddPart : undefined}>
       <Routes>
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route
@@ -123,13 +125,15 @@ const AppRoutes = () => {
 export default function App() {
   return (
     <ErrorBoundary>
-      <StockProvider>
-        <ToastProvider>
-          <Router>
-            <AppRoutes />
-          </Router>
-        </ToastProvider>
-      </StockProvider>
+      <QueryClientProvider client={queryClient}>
+        <StockProvider>
+          <ToastProvider>
+            <Router>
+              <AppRoutes />
+            </Router>
+          </ToastProvider>
+        </StockProvider>
+      </QueryClientProvider>
     </ErrorBoundary>
   );
 }

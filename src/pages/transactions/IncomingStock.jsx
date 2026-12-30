@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   ArrowDownLeft,
   Plus,
   Search,
   CheckCircle2,
-  Trash2
+  Trash2,
+  Eye,
+  MapPin,
+  Calculator
 } from 'lucide-react';
 import { useStock } from '../../context/StockContext';
 import { useToast } from '../../context/ToastContext';
@@ -18,7 +21,9 @@ import { Card } from '../../components/atoms/Card';
 import { IconButton } from '../../components/atoms/IconButton';
 import { FormField } from '../../components/molecules/FormField';
 import { ConfirmDialog } from '../../components/molecules/ConfirmDialog';
+import { ApiErrorState } from '../../components/molecules/ApiErrorState';
 import { Modal } from '../../components/organisms/Modal';
+import { TransactionDetailModal } from '../../components/organisms/TransactionDetailModal';
 import { DataTable } from '../../components/organisms/DataTable';
 import { PageHeader } from '../../components/templates/PageHeader';
 
@@ -26,10 +31,13 @@ export const IncomingStock = () => {
   const {
     spareParts,
     suppliers,
+    locations,
     transactions,
     recordIncomingStock,
     deleteTransaction,
     settings,
+    queries,
+    isMutating,
   } = useStock();
 
   const { showSuccess, showError } = useToast();
@@ -49,11 +57,30 @@ export const IncomingStock = () => {
     handledBy: settings.adminName || 'Admin Gudang',
   });
 
+  useEffect(() => {
+    if (!formData.sparePartId && spareParts.length > 0) {
+      setFormData((prev) => ({
+        ...prev,
+        sparePartId: spareParts[0].id,
+      }));
+    }
+  }, [spareParts, formData.sparePartId]);
+
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 5;
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [activeTrx, setActiveTrx] = useState(null);
 
   const selectedPart = spareParts.find((p) => p.id === formData.sparePartId) || spareParts[0];
+  const selectedLocation = selectedPart
+    ? locations.find((l) => l.id === selectedPart.locationId)
+    : null;
+  const qtyNum = Math.max(0, Number(formData.quantity) || 0);
+  const effectiveUnitPrice = Number(formData.unitPrice) || Number(selectedPart?.purchasePrice) || 0;
+  const projectedTotal = qtyNum * effectiveUnitPrice;
+  const projectedNextStock = (Number(selectedPart?.stock) || 0) + qtyNum;
 
   const handlePartChange = (partId) => {
     const part = spareParts.find((p) => p.id === partId);
@@ -74,7 +101,7 @@ export const IncomingStock = () => {
     );
   });
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.sparePartId) {
       showError('Gagal', 'Pilih spare part yang akan direstock.');
@@ -88,7 +115,7 @@ export const IncomingStock = () => {
 
     try {
       const price = Number(formData.unitPrice) || selectedPart?.purchasePrice || 0;
-      recordIncomingStock({
+      await recordIncomingStock({
         ...formData,
         quantity: qty,
         unitPrice: price,
@@ -96,8 +123,7 @@ export const IncomingStock = () => {
 
       showSuccess(
         'Barang Masuk Berhasil!',
-        `Stok ${selectedPart?.name} bertambah +${qty} ${selectedPart?.unit}.`,
-        true
+        `Stok ${selectedPart?.name} bertambah +${qty} ${selectedPart?.unit}.`
       );
 
       setFormData((prev) => ({
@@ -107,19 +133,30 @@ export const IncomingStock = () => {
         notes: 'Penerimaan restock suku cadang',
       }));
     } catch (err) {
-      showError('Terjadi Kesalahan', err.message);
+      showError('Terjadi Kesalahan', err.userMessage || err.message);
     }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!activeTrx) return;
-    deleteTransaction(activeTrx.id);
-    showSuccess(
-      'Transaksi Dibatalkan',
-      `Catatan barang masuk ${activeTrx.id} dibatalkan dan stok dikembalikan.`
-    );
-    setIsDeleteModalOpen(false);
+    try {
+      await deleteTransaction(activeTrx.id);
+      showSuccess(
+        'Transaksi Dibatalkan',
+        `Catatan barang masuk ${activeTrx.id} dibatalkan dan stok dikembalikan.`
+      );
+      setIsDeleteModalOpen(false);
+    } catch (err) {
+      showError('Gagal Membatalkan', err.userMessage || err.message);
+    }
   };
+
+  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedTransactions = filteredTransactions.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  );
 
   const historyColumns = [
     {
@@ -182,15 +219,26 @@ export const IncomingStock = () => {
       key: 'actions',
       align: 'right',
       render: (trx) => (
-        <IconButton
-          icon={Trash2}
-          variant="danger"
-          title="Batalkan & Rollback Stok"
-          onClick={() => {
-            setActiveTrx(trx);
-            setIsDeleteModalOpen(true);
-          }}
-        />
+        <div className="flex items-center justify-end gap-1">
+          <IconButton
+            icon={Eye}
+            variant="blue"
+            title="Lihat Detail Transaksi"
+            onClick={() => {
+              setActiveTrx(trx);
+              setIsDetailModalOpen(true);
+            }}
+          />
+          <IconButton
+            icon={Trash2}
+            variant="danger"
+            title="Batalkan & Rollback Stok"
+            onClick={() => {
+              setActiveTrx(trx);
+              setIsDeleteModalOpen(true);
+            }}
+          />
+        </div>
       ),
     },
   ];
@@ -231,7 +279,7 @@ export const IncomingStock = () => {
             </FormField>
 
             {selectedPart && (
-              <div className="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/40 text-xs space-y-1.5">
+              <div className="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/40 text-xs space-y-2">
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500 font-medium">Stok Saat Ini:</span>
                   <strong className="text-emerald-700 dark:text-emerald-400 font-bold text-sm">
@@ -239,10 +287,30 @@ export const IncomingStock = () => {
                   </strong>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">Kode SKU:</span>
-                  <span className="font-mono text-slate-700 dark:text-slate-300 font-semibold">
-                    {selectedPart.code}
+                  <span className="text-slate-500 font-medium">Kode SKU & Lokasi Rak:</span>
+                  <span className="text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5">
+                    <span className="font-mono">{selectedPart.code}</span> •{' '}
+                    <MapPin className="w-3 h-3 text-slate-400" />
+                    {selectedLocation?.name || 'Gudang'}
                   </span>
+                </div>
+                <div className="pt-2 border-t border-emerald-200/60 dark:border-emerald-900/50 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                    <Calculator className="w-3.5 h-3.5" />
+                    <span>Hitung Otomatis</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Estimasi Stok Setelah Masuk:</span>
+                    <strong className="text-emerald-700 dark:text-emerald-300">
+                      {projectedNextStock} {selectedPart.unit}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Total Nilai Pembelian:</span>
+                    <strong className="text-slate-900 dark:text-white">
+                      Rp {projectedTotal.toLocaleString('id-ID')}
+                    </strong>
+                  </div>
                 </div>
               </div>
             )}
@@ -345,21 +413,47 @@ export const IncomingStock = () => {
             <div className="w-full sm:w-64">
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Cari part, PO, supplier..."
                 icon={Search}
               />
             </div>
           </div>
 
-          <DataTable
-            columns={historyColumns}
-            data={filteredTransactions}
-            emptyTitle="Belum ada transaksi barang masuk"
-            emptyDescription="Gunakan formulir di sebelah kiri untuk mencatat penerimaan stok baru."
-          />
+          {queries?.transactions?.isError ? (
+            <ApiErrorState
+              title="Gagal Memuat Riwayat Transaksi"
+              message={queries.transactions.error?.userMessage || 'Server API tidak merespons.'}
+              onRetry={() => queries.transactions.refetch()}
+            />
+          ) : (
+            <DataTable
+              columns={historyColumns}
+              data={paginatedTransactions}
+              isLoading={Boolean(queries?.transactions?.isLoading) || isMutating}
+              pagination={{
+                page: safePage,
+                pageSize: PAGE_SIZE,
+                totalItems: filteredTransactions.length,
+                totalPages,
+                onPageChange: setPage,
+              }}
+              emptyTitle="Belum ada transaksi barang masuk"
+              emptyDescription="Gunakan formulir di sebelah kiri untuk mencatat penerimaan stok baru."
+            />
+          )}
         </Card>
       </div>
+
+      {/* Modal Detail Transaksi Berelasi */}
+      <TransactionDetailModal
+        isOpen={isDetailModalOpen}
+        onClose={() => setIsDetailModalOpen(false)}
+        transaction={activeTrx}
+      />
 
       {/* Modal Confirm Rollback */}
       <Modal

@@ -6,3 +6,4 @@ export { EmptyState } from './EmptyState';
 export { TableActions } from './TableActions';
 export { Breadcrumb } from './Breadcrumb';
 export { ConfirmDialog } from './ConfirmDialog';
+export { ApiErrorState } from './ApiErrorState';

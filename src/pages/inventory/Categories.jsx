@@ -18,11 +18,13 @@ import { IconButton } from '../../components/atoms/IconButton';
 import { FormField } from '../../components/molecules/FormField';
 import { EmptyState } from '../../components/molecules/EmptyState';
 import { ConfirmDialog } from '../../components/molecules/ConfirmDialog';
+import { ApiErrorState } from '../../components/molecules/ApiErrorState';
+import { Skeleton } from '../../components/atoms/Skeleton';
 import { Modal } from '../../components/organisms/Modal';
 import { PageHeader } from '../../components/templates/PageHeader';
 
 export const Categories = () => {
-  const { categories, spareParts, addCategory, updateCategory, deleteCategory, isAdmin } = useStock();
+  const { categories, spareParts, addCategory, updateCategory, deleteCategory, isAdmin, queries } = useStock();
   const { showSuccess, showError, showWarning } = useToast();
 
   const [search, setSearch] = useState('');
@@ -68,29 +70,37 @@ export const Categories = () => {
     setIsDeleteModalOpen(true);
   };
 
-  const handleSubmitAdd = (e) => {
+  const handleSubmitAdd = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       showError('Validasi Gagal', 'Nama kategori wajib diisi.');
       return;
     }
-    addCategory(formData);
-    showSuccess('Kategori Ditambahkan', `Kategori "${formData.name}" berhasil dibuat.`);
-    setIsAddModalOpen(false);
+    try {
+      await addCategory(formData);
+      showSuccess('Kategori Ditambahkan', `Kategori "${formData.name}" berhasil dibuat.`);
+      setIsAddModalOpen(false);
+    } catch (err) {
+      showError('Gagal Menyimpan', err.userMessage || err.message);
+    }
   };
 
-  const handleSubmitEdit = (e) => {
+  const handleSubmitEdit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       showError('Validasi Gagal', 'Nama kategori wajib diisi.');
       return;
     }
-    updateCategory(activeCategory.id, formData);
-    showSuccess('Kategori Diperbarui', `Kategori "${formData.name}" telah disimpan.`);
-    setIsEditModalOpen(false);
+    try {
+      await updateCategory(activeCategory.id, formData);
+      showSuccess('Kategori Diperbarui', `Kategori "${formData.name}" telah disimpan.`);
+      setIsEditModalOpen(false);
+    } catch (err) {
+      showError('Gagal Memperbarui', err.userMessage || err.message);
+    }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!activeCategory) return;
     const partsCount = spareParts.filter((p) => p.category === activeCategory.name).length;
     if (partsCount > 0) {
@@ -101,9 +111,13 @@ export const Categories = () => {
       setIsDeleteModalOpen(false);
       return;
     }
-    deleteCategory(activeCategory.id);
-    showSuccess('Kategori Dihapus', `Kategori "${activeCategory.name}" telah dihapus.`);
-    setIsDeleteModalOpen(false);
+    try {
+      await deleteCategory(activeCategory.id);
+      showSuccess('Kategori Dihapus', `Kategori "${activeCategory.name}" telah dihapus.`);
+      setIsDeleteModalOpen(false);
+    } catch (err) {
+      showError('Gagal Menghapus', err.userMessage || err.message);
+    }
   };
 
   return (
@@ -140,8 +154,21 @@ export const Categories = () => {
         </div>
       </Card>
 
-      {/* Category Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      {/* Category Cards Grid (Loading, Error, Empty, Data states) */}
+      {queries?.categories?.isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-44 rounded-3xl" />
+          ))}
+        </div>
+      ) : queries?.categories?.isError ? (
+        <ApiErrorState
+          title="Gagal Memuat Daftar Kategori"
+          message={queries.categories.error?.userMessage || 'Server API tidak merespons.'}
+          onRetry={() => queries.categories.refetch()}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filteredCategories.map((cat) => {
           const categoryParts = spareParts.filter((p) => p.category === cat.name);
           const totalCategoryStock = categoryParts.reduce((acc, p) => acc + (Number(p.stock) || 0), 0);
@@ -206,13 +233,14 @@ export const Categories = () => {
           );
         })}
       </div>
+      )}
 
-      {filteredCategories.length === 0 && (
+      {!queries?.categories?.isLoading && !queries?.categories?.isError && filteredCategories.length === 0 && (
         <EmptyState
           title="Kategori tidak ditemukan"
           description="Coba ubah kata kunci pencarian Anda atau buat kategori suku cadang baru."
-          actionText="Buat Kategori Baru"
-          onAction={handleOpenAdd}
+          actionText={isAdmin ? "Buat Kategori Baru" : undefined}
+          onAction={isAdmin ? handleOpenAdd : undefined}
         />
       )}
 

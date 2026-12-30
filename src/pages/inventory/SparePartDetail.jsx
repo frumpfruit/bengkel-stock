@@ -1,5 +1,6 @@
 import React from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   Boxes,
   ArrowLeft,
@@ -22,9 +23,13 @@ import {
 } from 'lucide-react';
 import { useStock } from '../../context/StockContext';
 import { useToast } from '../../context/ToastContext';
+import { queryKeys } from '../../api/queryKeys';
+import { fetchSparePartById } from '../../api/stockApi';
 import { Button } from '../../components/atoms/Button';
 import { Card } from '../../components/atoms/Card';
+import { Skeleton } from '../../components/atoms/Skeleton';
 import { StockStatusBadge } from '../../components/atoms/Badge';
+import { ApiErrorState } from '../../components/molecules/ApiErrorState';
 import { PageHeader } from '../../components/templates/PageHeader';
 
 export const SparePartDetail = () => {
@@ -33,11 +38,43 @@ export const SparePartDetail = () => {
   const { spareParts, categories, locations, suppliers, transactions, isAdmin, deleteSparePart } = useStock();
   const { showSuccess, showError } = useToast();
 
-  const part = spareParts.find(
-    (p) =>
-      String(p.id).toLowerCase() === String(id).toLowerCase() ||
-      String(p.code).toLowerCase() === String(id).toLowerCase()
-  );
+  const detailQuery = useQuery({
+    queryKey: queryKeys.sparePartDetail(id),
+    queryFn: () => fetchSparePartById(id),
+    retry: false,
+  });
+
+  const part =
+    detailQuery.data ||
+    spareParts.find(
+      (p) =>
+        String(p.id).toLowerCase() === String(id).toLowerCase() ||
+        String(p.code).toLowerCase() === String(id).toLowerCase()
+    );
+
+  if (detailQuery.isLoading && !part) {
+    return (
+      <div className="space-y-6 pb-12">
+        <Skeleton className="h-24 w-full rounded-3xl" />
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Skeleton className="h-32 rounded-3xl" />
+          <Skeleton className="h-32 rounded-3xl" />
+          <Skeleton className="h-32 rounded-3xl" />
+          <Skeleton className="h-32 rounded-3xl" />
+        </div>
+      </div>
+    );
+  }
+
+  if (detailQuery.isError && detailQuery.error?.response?.status !== 404 && !part) {
+    return (
+      <ApiErrorState
+        title="Gagal Memuat Detail Spare Part"
+        message={detailQuery.error?.userMessage || 'Server API tidak dapat dijangkau.'}
+        onRetry={() => detailQuery.refetch()}
+      />
+    );
+  }
 
   // Penanganan ID tidak ditemukan (SOAL 03)
   if (!part) {
@@ -88,7 +125,10 @@ export const SparePartDetail = () => {
 
   // Transaksi terkait part ini
   const relatedTransactions = transactions.filter(
-    (t) => String(t.partId) === String(part.id) || t.partName === part.name
+    (t) =>
+      String(t.sparePartId || t.partId) === String(part.id) ||
+      t.sparePartName === part.name ||
+      t.partName === part.name
   );
 
   const profitMargin = part.purchasePrice > 0
@@ -98,11 +138,15 @@ export const SparePartDetail = () => {
   const totalAssetPart = (Number(part.stock) || 0) * (Number(part.purchasePrice) || 0);
   const totalOmsetPotential = (Number(part.stock) || 0) * (Number(part.sellPrice) || 0);
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (window.confirm(`Yakin ingin menghapus spare part "${part.name}"?`)) {
-      deleteSparePart(part.id);
-      showSuccess('Data Dihapus', `Spare part "${part.name}" telah dihapus.`);
-      navigate('/inventory/parts');
+      try {
+        await deleteSparePart(part.id);
+        showSuccess('Data Dihapus', `Spare part "${part.name}" telah dihapus.`);
+        navigate('/inventory/parts');
+      } catch (err) {
+        showError('Gagal Menghapus', err.userMessage || err.message);
+      }
     }
   };
 
@@ -283,7 +327,7 @@ export const SparePartDetail = () => {
                           {trx.type === 'IN' ? 'Barang Masuk (Restock)' : 'Barang Keluar (Servis)'}
                         </div>
                         <div className="text-[11px] text-slate-400">
-                          {trx.date} • {trx.reference || trx.customerPlate || 'Tanpa Referensi'}
+                          {trx.date} • {trx.referenceNo || trx.supplierName || trx.customerVehicle || 'Tanpa Referensi'}
                         </div>
                       </div>
                     </div>
@@ -353,35 +397,37 @@ export const SparePartDetail = () => {
             )}
           </Card>
 
-          <Card padding="p-6">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-3">
-              Tindakan Cepat
-            </h3>
-            <div className="space-y-2">
-              <Button
-                variant="primary"
-                size="sm"
-                icon={ArrowDownLeft}
-                onClick={() =>
-                  navigate('/transactions/incoming', { state: { selectedPartId: part.id } })
-                }
-                className="w-full justify-center"
-              >
-                Catat Barang Masuk
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={ArrowUpRight}
-                onClick={() =>
-                  navigate('/transactions/outgoing', { state: { selectedPartId: part.id } })
-                }
-                className="w-full justify-center"
-              >
-                Catat Pemakaian Keluar
-              </Button>
-            </div>
-          </Card>
+          {isAdmin && (
+            <Card padding="p-6">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white mb-3">
+                Tindakan Cepat
+              </h3>
+              <div className="space-y-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={ArrowDownLeft}
+                  onClick={() =>
+                    navigate('/transactions/incoming', { state: { selectedPartId: part.id } })
+                  }
+                  className="w-full justify-center"
+                >
+                  Catat Barang Masuk
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={ArrowUpRight}
+                  onClick={() =>
+                    navigate('/transactions/outgoing', { state: { selectedPartId: part.id } })
+                  }
+                  className="w-full justify-center"
+                >
+                  Catat Pemakaian Keluar
+                </Button>
+              </div>
+            </Card>
+          )}
         </div>
       </div>
     </div>

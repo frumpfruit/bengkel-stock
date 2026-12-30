@@ -19,11 +19,13 @@ import { IconButton } from '../../components/atoms/IconButton';
 import { FormField } from '../../components/molecules/FormField';
 import { EmptyState } from '../../components/molecules/EmptyState';
 import { ConfirmDialog } from '../../components/molecules/ConfirmDialog';
+import { ApiErrorState } from '../../components/molecules/ApiErrorState';
+import { Skeleton } from '../../components/atoms/Skeleton';
 import { Modal } from '../../components/organisms/Modal';
 import { PageHeader } from '../../components/templates/PageHeader';
 
 export const Locations = () => {
-  const { locations, spareParts, addLocation, updateLocation, deleteLocation, isAdmin } = useStock();
+  const { locations, spareParts, addLocation, updateLocation, deleteLocation, isAdmin, queries } = useStock();
   const { showSuccess, showError, showWarning } = useToast();
 
   const [search, setSearch] = useState('');
@@ -71,35 +73,43 @@ export const Locations = () => {
     setIsDeleteModalOpen(true);
   };
 
-  const handleSubmitAdd = (e) => {
+  const handleSubmitAdd = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       showError('Validasi Gagal', 'Nama rak atau lokasi wajib diisi.');
       return;
     }
-    addLocation({
-      ...formData,
-      capacity: Number(formData.capacity) || 100,
-    });
-    showSuccess('Lokasi Ditambahkan', `Lokasi "${formData.name}" berhasil dibuat.`);
-    setIsAddModalOpen(false);
+    try {
+      await addLocation({
+        ...formData,
+        capacity: Number(formData.capacity) || 100,
+      });
+      showSuccess('Lokasi Ditambahkan', `Lokasi "${formData.name}" berhasil dibuat.`);
+      setIsAddModalOpen(false);
+    } catch (err) {
+      showError('Gagal Menyimpan', err.userMessage || err.message);
+    }
   };
 
-  const handleSubmitEdit = (e) => {
+  const handleSubmitEdit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       showError('Validasi Gagal', 'Nama rak atau lokasi wajib diisi.');
       return;
     }
-    updateLocation(activeLocation.id, {
-      ...formData,
-      capacity: Number(formData.capacity) || 100,
-    });
-    showSuccess('Lokasi Diperbarui', `Lokasi "${formData.name}" berhasil disimpan.`);
-    setIsEditModalOpen(false);
+    try {
+      await updateLocation(activeLocation.id, {
+        ...formData,
+        capacity: Number(formData.capacity) || 100,
+      });
+      showSuccess('Lokasi Diperbarui', `Lokasi "${formData.name}" berhasil disimpan.`);
+      setIsEditModalOpen(false);
+    } catch (err) {
+      showError('Gagal Memperbarui', err.userMessage || err.message);
+    }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!activeLocation) return;
     const partsInLoc = spareParts.filter((p) => p.locationId === activeLocation.id).length;
     if (partsInLoc > 0) {
@@ -110,9 +120,13 @@ export const Locations = () => {
       setIsDeleteModalOpen(false);
       return;
     }
-    deleteLocation(activeLocation.id);
-    showSuccess('Lokasi Dihapus', `Lokasi "${activeLocation.name}" telah dihapus.`);
-    setIsDeleteModalOpen(false);
+    try {
+      await deleteLocation(activeLocation.id);
+      showSuccess('Lokasi Dihapus', `Lokasi "${activeLocation.name}" telah dihapus.`);
+      setIsDeleteModalOpen(false);
+    } catch (err) {
+      showError('Gagal Menghapus', err.userMessage || err.message);
+    }
   };
 
   return (
@@ -150,7 +164,20 @@ export const Locations = () => {
       </Card>
 
       {/* Grid of Locations */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      {queries?.locations?.isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-52 rounded-3xl" />
+          ))}
+        </div>
+      ) : queries?.locations?.isError ? (
+        <ApiErrorState
+          title="Gagal Memuat Lokasi Rak"
+          message={queries.locations.error?.userMessage || 'Server API tidak merespons.'}
+          onRetry={() => queries.locations.refetch()}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filteredLocations.map((loc) => {
           const storedParts = spareParts.filter((p) => p.locationId === loc.id);
           const totalStoredUnits = storedParts.reduce((acc, p) => acc + (Number(p.stock) || 0), 0);
@@ -247,13 +274,14 @@ export const Locations = () => {
           );
         })}
       </div>
+      )}
 
-      {filteredLocations.length === 0 && (
+      {!queries?.locations?.isLoading && !queries?.locations?.isError && filteredLocations.length === 0 && (
         <EmptyState
           title="Lokasi rak tidak ditemukan"
           description="Coba gunakan kata kunci pencarian lain atau buat penomoran rak baru."
-          actionText="Buat Lokasi Baru"
-          onAction={handleOpenAdd}
+          actionText={isAdmin ? "Buat Lokasi Baru" : undefined}
+          onAction={isAdmin ? handleOpenAdd : undefined}
         />
       )}
 

@@ -57,7 +57,9 @@ export const Login = () => {
     return () => clearInterval(timer);
   }, [slides.length]);
 
-  const handleSubmit = (e) => {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email.trim()) {
       showError('Gagal Masuk', 'Silakan masukkan alamat email bengkel.');
@@ -68,44 +70,72 @@ export const Login = () => {
       return;
     }
 
-    login(email, password, selectedRole);
-    showSuccess(
-      'Login Berhasil!',
-      `Masuk sebagai ${selectedRole === 'admin' ? 'Administrator (Full CRUD)' : 'Viewer (Hanya Baca)'}.`
-    );
-    navigate('/');
+    setIsSubmitting(true);
+    try {
+      await login(email, password, selectedRole);
+      showSuccess(
+        'Login Berhasil!',
+        `Masuk sebagai ${selectedRole === 'admin' ? 'Administrator (Full CRUD)' : 'Viewer (Hanya Baca)'}.`
+      );
+      navigate('/');
+    } catch (err) {
+      showError('Login Gagal', err.userMessage || err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleQuickDemoAdmin = () => {
+  const handleQuickDemoAdmin = async () => {
     setEmail('admin@bengkelstock.com');
     setPassword('bengkel123');
     setSelectedRole('admin');
-    login('admin@bengkelstock.com', 'bengkel123', 'admin', 'Budi Pratama (Admin)');
-    showSuccess(
-      'Akses Admin Terbuka',
-      'Masuk sebagai Kepala Gudang & Logistik dengan akses CRUD penuh.'
-    );
-    navigate('/');
+    setIsSubmitting(true);
+    try {
+      await login('admin@bengkelstock.com', 'bengkel123', 'admin', 'Budi Pratama (Admin)');
+      showSuccess(
+        'Akses Admin Terbuka',
+        'Masuk sebagai Kepala Gudang & Logistik dengan akses CRUD penuh.'
+      );
+      navigate('/');
+    } catch (err) {
+      showError('Login Demo Gagal', err.userMessage || err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleQuickDemoLogin = handleQuickDemoAdmin;
 
-  const handleQuickDemoViewer = () => {
+  const handleQuickDemoViewer = async () => {
     setEmail('viewer@bengkelstock.com');
     setPassword('viewer123');
     setSelectedRole('viewer');
-    login('viewer@bengkelstock.com', 'viewer123', 'viewer', 'Agus Santoso (Viewer)');
-    showSuccess(
-      'Akses Viewer Terbuka',
-      'Masuk sebagai Mekanik / Viewer dengan hak akses Hanya Baca (Read-Only).'
-    );
-    navigate('/');
+    setIsSubmitting(true);
+    try {
+      await login('viewer@bengkelstock.com', 'viewer123', 'viewer', 'Agus Santoso (Viewer)');
+      showSuccess(
+        'Akses Viewer Terbuka',
+        'Masuk sebagai Mekanik / Viewer dengan hak akses Hanya Baca (Read-Only).'
+      );
+      navigate('/');
+    } catch (err) {
+      showError('Login Demo Gagal', err.userMessage || err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleGoogleLogin = () => {
-    login('admin.google@bengkelstock.com', 'google_oauth_token', 'admin', 'Budi (Google Workspace)');
-    showSuccess('Login Google Berhasil', 'Autentikasi akun Google bengkel berhasil diverifikasi.');
-    navigate('/');
+  const handleGoogleLogin = async () => {
+    setIsSubmitting(true);
+    try {
+      await login('admin.google@bengkelstock.com', 'google_oauth_token', 'admin', 'Budi (Google Workspace)');
+      showSuccess('Login Google Berhasil', 'Autentikasi akun Google bengkel berhasil diverifikasi.');
+      navigate('/');
+    } catch (err) {
+      showError('Login Google Gagal', err.userMessage || err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -188,6 +218,7 @@ export const Login = () => {
                     onClick={() => {
                       setSelectedRole('admin');
                       setEmail('admin@bengkelstock.com');
+                      setPassword('bengkel123');
                     }}
                     className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                       selectedRole === 'admin'
@@ -203,6 +234,7 @@ export const Login = () => {
                     onClick={() => {
                       setSelectedRole('viewer');
                       setEmail('viewer@bengkelstock.com');
+                      setPassword('viewer123');
                     }}
                     className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                       selectedRole === 'viewer'
@@ -283,9 +315,11 @@ export const Login = () => {
                 type="submit"
                 variant="primaryGradient"
                 size="md"
+                loading={isSubmitting}
+                disabled={isSubmitting}
                 className="w-full h-11 text-sm font-bold shadow-lg shadow-red-500/25 mt-2"
               >
-                Log in
+                {isSubmitting ? 'Memverifikasi...' : 'Log in'}
               </Button>
             </form>
           </div>

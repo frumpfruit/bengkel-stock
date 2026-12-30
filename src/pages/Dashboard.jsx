@@ -14,6 +14,7 @@ import { Card } from '../components/atoms/Card';
 import { Button } from '../components/atoms/Button';
 import { StockStatusBadge } from '../components/atoms/Badge';
 import { StatCard } from '../components/molecules/StatCard';
+import { ApiErrorState } from '../components/molecules/ApiErrorState';
 import { StockMovementChart } from '../components/organisms/StockMovementChart';
 import { StockStatusGauge } from '../components/organisms/StockStatusGauge';
 import { WarehouseActivityCard } from '../components/organisms/WarehouseActivityCard';
@@ -21,7 +22,7 @@ import { LowStockAlertCard } from '../components/organisms/LowStockAlertCard';
 import { DataTable } from '../components/organisms/DataTable';
 
 export const Dashboard = ({ onOpenNewPartModal }) => {
-  const { stats, spareParts, movementChartData, settings } = useStock();
+  const { stats, spareParts, movementChartData, settings, isAdmin, currentUser, isLoading, isError, error, refetchAll } = useStock();
   const { showSuccess } = useToast();
   const navigate = useNavigate();
 
@@ -116,35 +117,57 @@ export const Dashboard = ({ onOpenNewPartModal }) => {
       render: (part) => <StockStatusBadge status={part.status} />,
     },
     {
-      header: 'Aksi Cepat',
+      header: isAdmin ? 'Aksi Cepat' : 'Detail',
       key: 'actions',
       align: 'right',
-      render: (part) => (
-        <div className="flex items-center justify-end gap-2">
+      render: (part) =>
+        isAdmin ? (
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              size="xs"
+              variant="success"
+              onClick={() =>
+                navigate('/transactions/incoming', { state: { selectedPartId: part.id } })
+              }
+              className="px-3"
+            >
+              + Masuk
+            </Button>
+            <Button
+              size="xs"
+              variant="danger"
+              onClick={() =>
+                navigate('/transactions/outgoing', { state: { selectedPartId: part.id } })
+              }
+              className="px-3"
+            >
+              - Keluar
+            </Button>
+          </div>
+        ) : (
           <Button
             size="xs"
-            variant="success"
-            onClick={() =>
-              navigate('/transactions/incoming', { state: { selectedPartId: part.id } })
-            }
+            variant="outline"
+            onClick={() => navigate(`/inventory/parts/${part.id}`)}
             className="px-3"
           >
-            + Masuk
+            Lihat Detail
           </Button>
-          <Button
-            size="xs"
-            variant="danger"
-            onClick={() =>
-              navigate('/transactions/outgoing', { state: { selectedPartId: part.id } })
-            }
-            className="px-3"
-          >
-            - Keluar
-          </Button>
-        </div>
-      ),
+        ),
     },
   ];
+
+  if (isError) {
+    return (
+      <div className="pb-14">
+        <ApiErrorState
+          title="Gagal Terhubung ke Server API"
+          message={error?.userMessage || 'Pastikan server API BengkelStock sedang berjalan.'}
+          onRetry={refetchAll}
+        />
+      </div>
+    );
+  }
 
   return (
     <div ref={dashboardRef} className="space-y-7 pb-14">
@@ -152,7 +175,7 @@ export const Dashboard = ({ onOpenNewPartModal }) => {
       <div className="gsap-card flex flex-col md:flex-row md:items-center justify-between gap-5 bg-white/80 dark:bg-slate-900/80 p-6 sm:p-8 rounded-3xl border border-slate-100 dark:border-slate-800/80 shadow-[0_4px_20px_rgba(0,0,0,0.02)] backdrop-blur-sm">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-            Hello Admin! <span className="inline-block animate-wave">👋</span>
+            Halo {isAdmin ? 'Admin' : currentUser?.name?.split(' ')[0] || 'Mekanik'}! <span className="inline-block animate-wave">👋</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 max-w-2xl leading-relaxed">
             Selamat datang di panel kendali <strong className="text-slate-700 dark:text-slate-300 font-bold">{settings.workshopName}</strong>. Pantau ketersediaan suku cadang dan logistik secara real-time.
@@ -174,16 +197,18 @@ export const Dashboard = ({ onOpenNewPartModal }) => {
             </select>
           </div>
 
-          {/* Quick Catat Transaksi Button */}
-          <Button
-            variant="primaryGradient"
-            size="md"
-            icon={Plus}
-            onClick={() => navigate('/transactions/incoming')}
-            className="h-11 px-5 font-bold shadow-md shadow-red-500/20 shrink-0"
-          >
-            Catat Transaksi
-          </Button>
+          {/* Quick Catat Transaksi Button (Admin Only) */}
+          {isAdmin && (
+            <Button
+              variant="primaryGradient"
+              size="md"
+              icon={Plus}
+              onClick={() => navigate('/transactions/incoming')}
+              className="h-11 px-5 font-bold shadow-md shadow-red-500/20 shrink-0"
+            >
+              Catat Transaksi
+            </Button>
+          )}
         </div>
       </div>
 
@@ -260,16 +285,18 @@ export const Dashboard = ({ onOpenNewPartModal }) => {
       {/* Level 3: Activity & Low Stock Row - Proportional 5 / 7 Column Grid with Identical Stretched Height */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <WarehouseActivityCard
-          masukCount={125}
-          keluarCount={87}
-          restockCount={24}
+          masukCount={stats.totalMasukThisMonth}
+          keluarCount={stats.totalKeluarThisMonth}
+          restockCount={stats.totalRestockCount}
           assetValue={stats.totalAssetValue}
           className="lg:col-span-5"
         />
         <LowStockAlertCard
           parts={spareParts.filter((p) => p.status === 'Habis' || p.status === 'Menipis')}
-          onRestock={(part) =>
-            navigate('/transactions/incoming', { state: { selectedPartId: part.id } })
+          onRestock={
+            isAdmin
+              ? (part) => navigate('/transactions/incoming', { state: { selectedPartId: part.id } })
+              : undefined
           }
           className="lg:col-span-7"
         />
@@ -316,6 +343,7 @@ export const Dashboard = ({ onOpenNewPartModal }) => {
         <DataTable
           columns={recentColumns}
           data={recentParts}
+          isLoading={isLoading}
           emptyTitle="Belum ada spare part"
           emptyDescription="Tambahkan suku cadang pertama ke katalog."
         />

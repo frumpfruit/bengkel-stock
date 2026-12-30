@@ -22,6 +22,7 @@ import { StockStatusBadge } from '../../components/atoms/Badge';
 import { FormField } from '../../components/molecules/FormField';
 import { TableActions } from '../../components/molecules/TableActions';
 import { ConfirmDialog } from '../../components/molecules/ConfirmDialog';
+import { ApiErrorState } from '../../components/molecules/ApiErrorState';
 import { Modal } from '../../components/organisms/Modal';
 import { DataTable } from '../../components/organisms/DataTable';
 import { PageHeader } from '../../components/templates/PageHeader';
@@ -39,6 +40,8 @@ export const SpareParts = ({ isAddModalOpenFromTopbar, onCloseAddModalFromTopbar
     quickAdjustStock,
     isAdmin,
     isViewer,
+    queries,
+    isMutating,
   } = useStock();
 
   const { showSuccess, showError } = useToast();
@@ -46,45 +49,53 @@ export const SpareParts = ({ isAddModalOpenFromTopbar, onCloseAddModalFromTopbar
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const statusFromUrl = searchParams.get('status');
+  const PAGE_SIZE = 6;
 
-  const [search, setSearch] = useState(routeLocation.state?.search || '');
-  const [selectedCategory, setSelectedCategory] = useState('Semua');
-  const [selectedStatus, setSelectedStatus] = useState(
+  // Derived URL-synced table controls (reload URL restores exact search, filter, sort, order, page)
+  const search = searchParams.get('q') ?? (routeLocation.state?.search || '');
+  const selectedCategory = searchParams.get('category') || 'Semua';
+  const statusFromUrl = searchParams.get('status');
+  const selectedStatus =
     statusFromUrl && ['Aman', 'Menipis', 'Habis'].includes(statusFromUrl)
       ? statusFromUrl
-      : 'Semua'
-  );
+      : 'Semua';
+  const sortField = searchParams.get('sort') || 'name';
+  const sortOrder = searchParams.get('order') === 'desc' ? 'desc' : 'asc';
+  const rawPage = parseInt(searchParams.get('page') || '1', 10);
+  const currentPage = Number.isNaN(rawPage) || rawPage < 1 ? 1 : rawPage;
   const [selectedLocation, setSelectedLocation] = useState('Semua');
-  const [sortBy, setSortBy] = useState('name-asc');
 
-  // Sync state if URL query params change (e.g. clicking sidebar links)
-  useEffect(() => {
-    const statusParam = searchParams.get('status');
-    if (statusParam && ['Aman', 'Menipis', 'Habis'].includes(statusParam)) {
-      setSelectedStatus(statusParam);
-    } else if (statusParam === 'Semua') {
-      setSelectedStatus('Semua');
+  const updateTableParams = (updates, resetPage = true) => {
+    const next = new URLSearchParams(searchParams);
+    Object.entries(updates).forEach(([key, val]) => {
+      if (
+        val === undefined ||
+        val === null ||
+        val === '' ||
+        val === 'Semua' ||
+        (key === 'page' && Number(val) <= 1)
+      ) {
+        next.delete(key);
+      } else {
+        next.set(key, String(val));
+      }
+    });
+    if (resetPage && !('page' in updates)) {
+      next.delete('page');
     }
-  }, [searchParams]);
-
-  const handleStatusChange = (status) => {
-    setSelectedStatus(status);
-    if (status === 'Semua') {
-      const nextParams = new URLSearchParams(searchParams);
-      nextParams.delete('status');
-      setSearchParams(nextParams);
-    } else {
-      setSearchParams({ ...Object.fromEntries(searchParams.entries()), status });
-    }
+    setSearchParams(next, { replace: true });
   };
 
+  const handleSearchChange = (val) => updateTableParams({ q: val }, true);
+  const handleCategoryChange = (val) => updateTableParams({ category: val }, true);
+  const handleStatusChange = (val) => updateTableParams({ status: val }, true);
+  const handleSortFieldChange = (val) => updateTableParams({ sort: val }, true);
+  const handleSortOrderChange = (val) => updateTableParams({ order: val }, true);
+  const handlePageChange = (nextPage) => updateTableParams({ page: nextPage }, false);
+
   const handleResetFilters = () => {
-    setSearch('');
-    setSelectedCategory('Semua');
-    setSelectedStatus('Semua');
     setSelectedLocation('Semua');
-    setSearchParams({});
+    setSearchParams({}, { replace: true });
   };
 
   // Modal States
@@ -164,45 +175,53 @@ export const SpareParts = ({ isAddModalOpenFromTopbar, onCloseAddModalFromTopbar
     setIsDeleteModalOpen(true);
   };
 
-  const handleSubmitAdd = (e) => {
+  const handleSubmitAdd = async (e) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.code.trim()) {
       showError('Gagal Menyimpan', 'Kode SKU dan Nama Spare Part wajib diisi!');
       return;
     }
 
-    addSparePart({
-      ...formData,
-      stock: Number(formData.stock) || 0,
-      minStock: Number(formData.minStock) || 10,
-      purchasePrice: Number(formData.purchasePrice) || 0,
-      sellPrice: Number(formData.sellPrice) || 0,
-    });
+    try {
+      await addSparePart({
+        ...formData,
+        stock: Number(formData.stock) || 0,
+        minStock: Number(formData.minStock) || 10,
+        purchasePrice: Number(formData.purchasePrice) || 0,
+        sellPrice: Number(formData.sellPrice) || 0,
+      });
 
-    showSuccess('Berhasil!', `Spare part "${formData.name}" berhasil ditambahkan.`);
-    handleCloseAddModal();
+      showSuccess('Berhasil!', `Spare part "${formData.name}" berhasil ditambahkan.`);
+      handleCloseAddModal();
+    } catch (err) {
+      showError('Gagal Menyimpan', err.userMessage || err.message);
+    }
   };
 
-  const handleSubmitEdit = (e) => {
+  const handleSubmitEdit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.code.trim()) {
       showError('Gagal Memperbarui', 'Kode SKU dan Nama Spare Part wajib diisi!');
       return;
     }
 
-    updateSparePart(activePart.id, {
-      ...formData,
-      stock: Number(formData.stock) || 0,
-      minStock: Number(formData.minStock) || 10,
-      purchasePrice: Number(formData.purchasePrice) || 0,
-      sellPrice: Number(formData.sellPrice) || 0,
-    });
+    try {
+      await updateSparePart(activePart.id, {
+        ...formData,
+        stock: Number(formData.stock) || 0,
+        minStock: Number(formData.minStock) || 10,
+        purchasePrice: Number(formData.purchasePrice) || 0,
+        sellPrice: Number(formData.sellPrice) || 0,
+      });
 
-    showSuccess('Data Diperbarui', `Spare part "${formData.name}" berhasil disimpan.`);
-    setIsEditModalOpen(false);
+      showSuccess('Data Diperbarui', `Spare part "${formData.name}" berhasil disimpan.`);
+      setIsEditModalOpen(false);
+    } catch (err) {
+      showError('Gagal Memperbarui', err.userMessage || err.message);
+    }
   };
 
-  const handleSubmitAdjust = (e) => {
+  const handleSubmitAdjust = async (e) => {
     e.preventDefault();
     const newQty = Number(adjustData.newStock);
     if (isNaN(newQty) || newQty < 0) {
@@ -210,19 +229,28 @@ export const SpareParts = ({ isAddModalOpenFromTopbar, onCloseAddModalFromTopbar
       return;
     }
 
-    quickAdjustStock(activePart.id, newQty, adjustData.reason);
-    showSuccess('Stok Disesuaikan', `Stok ${activePart.name} kini menjadi ${newQty} ${activePart.unit}.`);
-    setIsAdjustModalOpen(false);
+    try {
+      await quickAdjustStock(activePart.id, newQty, adjustData.reason);
+      showSuccess('Stok Disesuaikan', `Stok ${activePart.name} kini menjadi ${newQty} ${activePart.unit}.`);
+      setIsAdjustModalOpen(false);
+    } catch (err) {
+      showError('Gagal Menyesuaikan Stok', err.userMessage || err.message);
+    }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!activePart) return;
-    deleteSparePart(activePart.id);
-    showSuccess('Data Dihapus', `Spare part "${activePart.name}" telah dihapus.`);
-    setIsDeleteModalOpen(false);
+    try {
+      await deleteSparePart(activePart.id);
+      showSuccess('Data Dihapus', `Spare part "${activePart.name}" telah dihapus.`);
+      setIsDeleteModalOpen(false);
+    } catch (err) {
+      showError('Gagal Menghapus', err.userMessage || err.message);
+    }
   };
 
   const filteredParts = useMemo(() => {
+    const dir = sortOrder === 'desc' ? -1 : 1;
     return spareParts
       .filter((part) => {
         const matchesSearch =
@@ -242,15 +270,20 @@ export const SpareParts = ({ isAddModalOpenFromTopbar, onCloseAddModalFromTopbar
         return matchesSearch && matchesCategory && matchesStatus && matchesLocation;
       })
       .sort((a, b) => {
-        if (sortBy === 'name-asc') return a.name.localeCompare(b.name);
-        if (sortBy === 'name-desc') return b.name.localeCompare(a.name);
-        if (sortBy === 'stock-asc') return a.stock - b.stock;
-        if (sortBy === 'stock-desc') return b.stock - a.stock;
-        if (sortBy === 'price-desc') return b.sellPrice - a.sellPrice;
-        if (sortBy === 'price-asc') return a.sellPrice - b.sellPrice;
+        if (sortField === 'name') return a.name.localeCompare(b.name) * dir;
+        if (sortField === 'stock') return (Number(a.stock) - Number(b.stock)) * dir;
+        if (sortField === 'sellPrice') return (Number(a.sellPrice) - Number(b.sellPrice)) * dir;
+        if (sortField === 'code') return a.code.localeCompare(b.code) * dir;
         return 0;
       });
-  }, [spareParts, search, selectedCategory, selectedStatus, selectedLocation, sortBy]);
+  }, [spareParts, search, selectedCategory, selectedStatus, selectedLocation, sortField, sortOrder]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredParts.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedParts = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredParts.slice(start, start + PAGE_SIZE);
+  }, [filteredParts, safePage]);
 
   const handleExportCSV = () => {
     const headers = 'ID,Kode,Nama,Kategori,Stok,Satuan,Batas Min,Harga Beli,Harga Jual,Status\n';
@@ -371,12 +404,10 @@ export const SpareParts = ({ isAddModalOpenFromTopbar, onCloseAddModalFromTopbar
   ];
 
   const sortOptions = [
-    { value: 'name-asc', label: 'Nama (A - Z)' },
-    { value: 'name-desc', label: 'Nama (Z - A)' },
-    { value: 'stock-asc', label: 'Stok Terkecil' },
-    { value: 'stock-desc', label: 'Stok Terbesar' },
-    { value: 'price-desc', label: 'Harga Jual Tertinggi' },
-    { value: 'price-asc', label: 'Harga Jual Termurah' },
+    { value: 'name', label: 'Urut: Nama Part' },
+    { value: 'code', label: 'Urut: Kode SKU' },
+    { value: 'stock', label: 'Urut: Stok Fisik' },
+    { value: 'sellPrice', label: 'Urut: Harga Jual' },
   ];
 
   return (
@@ -430,17 +461,19 @@ export const SpareParts = ({ isAddModalOpenFromTopbar, onCloseAddModalFromTopbar
       {/* Level 4: FilterToolbar Template */}
       <FilterToolbar
         search={search}
-        onSearchChange={setSearch}
+        onSearchChange={handleSearchChange}
         searchPlaceholder="Cari nama spare part atau kode SKU..."
         categories={categories}
         selectedCategory={selectedCategory}
-        onCategoryChange={setSelectedCategory}
+        onCategoryChange={handleCategoryChange}
         statuses={['Aman', 'Menipis', 'Habis']}
         selectedStatus={selectedStatus}
         onStatusChange={handleStatusChange}
         sortOptions={sortOptions}
-        selectedSort={sortBy}
-        onSortChange={setSortBy}
+        selectedSort={sortField}
+        onSortChange={handleSortFieldChange}
+        sortOrder={sortOrder}
+        onSortOrderChange={handleSortOrderChange}
         totalResults={filteredParts.length}
         totalItems={spareParts.length}
         onResetFilters={handleResetFilters}
@@ -496,15 +529,31 @@ export const SpareParts = ({ isAddModalOpenFromTopbar, onCloseAddModalFromTopbar
         </div>
       )}
 
-      {/* Level 3: DataTable Organism */}
-      <DataTable
-        columns={columns}
-        data={filteredParts}
-        emptyTitle="Tidak ada suku cadang ditemukan"
-        emptyDescription="Tidak ada data yang cocok dengan kriteria pencarian atau filter yang Anda pilih."
-        emptyActionText={isAdmin ? "Tambah Spare Part Baru" : undefined}
-        onEmptyAction={isAdmin ? () => navigate('/inventory/parts/add') : undefined}
-      />
+      {/* Level 3: DataTable Organism (Loading, Error, Empty, Data states) */}
+      {queries?.spareParts?.isError ? (
+        <ApiErrorState
+          title="Gagal Memuat Katalog Spare Part"
+          message={queries.spareParts.error?.userMessage || 'Terjadi kesalahan saat menghubungi server API.'}
+          onRetry={() => queries.spareParts.refetch()}
+        />
+      ) : (
+        <DataTable
+          columns={columns}
+          data={paginatedParts}
+          isLoading={Boolean(queries?.spareParts?.isLoading) || isMutating}
+          pagination={{
+            page: safePage,
+            pageSize: PAGE_SIZE,
+            totalItems: filteredParts.length,
+            totalPages,
+            onPageChange: handlePageChange,
+          }}
+          emptyTitle="Tidak ada suku cadang ditemukan"
+          emptyDescription="Tidak ada data yang cocok dengan kriteria pencarian atau filter yang Anda pilih."
+          emptyActionText={isAdmin ? "Tambah Spare Part Baru" : undefined}
+          onEmptyAction={isAdmin ? () => navigate('/inventory/parts/add') : undefined}
+        />
+      )}
 
       {/* Level 3: Add Spare Part Modal Organism */}
       <Modal
