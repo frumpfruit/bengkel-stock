@@ -30,7 +30,7 @@ bun run dev:all
 ```
 Perintah di atas menjalankan:
 - **Backend REST API (Bun):** `http://localhost:3001`
-- **Frontend Vite Dev Server:** `http://localhost:5173` (otomatis mem-proxy `/api` ke `http://localhost:3001`)
+- **Frontend Vite Dev Server:** `http://localhost:4321` (otomatis mem-proxy `/api` ke `http://localhost:3001`)
 
 ### 3. Menjalankan API dan Frontend Secara Terpisah (2 Terminal)
 - **Terminal 1 — Jalankan Server API:**
@@ -42,9 +42,19 @@ Perintah di atas menjalankan:
   bun run dev
   ```
 
-### 4. Build Produksi
+### 4. Build Produksi & Menjalankan dengan PM2 di VPS
 ```bash
 bun run build
+```
+
+Untuk menjalankan di VPS menggunakan **PM2** ([ecosystem.config.cjs](ecosystem.config.cjs)):
+```bash
+# Opsi A (Frontend port 4321 + API SQLite port 3001):
+pm2 start ecosystem.config.cjs
+
+# Opsi B (Mode produksi 1 port: build dist/ + layani via Bun di port 3001):
+bun run build
+PORT=3001 pm2 start server/index.js --interpreter bun --name pskl-rasyid
 ```
 
 ---

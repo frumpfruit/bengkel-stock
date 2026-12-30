@@ -1,7 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { db, seedDatabase, SQLITE_PATH } from './db.js';
 import { defaultSettings } from '../src/data/initialData.js';
 
-const PORT = Number(process.env.API_PORT || 3001);
+const PORT = Number(process.env.PORT || process.env.API_PORT || 3001);
+const DIST_DIR = path.resolve(import.meta.dir, '..', 'dist');
+const DIST_INDEX = path.join(DIST_DIR, 'index.html');
 
 const computePartStatus = (stock, minStock) => {
   const s = Number(stock) || 0;
@@ -984,8 +988,22 @@ Bun.serve({
       });
     }
 
+    if (pathname.startsWith('/api')) {
+      return json({ message: `Endpoint ${method} ${pathname} tidak ditemukan.` }, 404);
+    }
+
+    // Serve built frontend static files (dist/) when available for single-port VPS deployment
+    if ((method === 'GET' || method === 'HEAD') && fs.existsSync(DIST_INDEX)) {
+      const safeRel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+      const candidate = path.resolve(DIST_DIR, safeRel);
+      if (candidate.startsWith(DIST_DIR) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return new Response(Bun.file(candidate));
+      }
+      return new Response(Bun.file(DIST_INDEX));
+    }
+
     return json({ message: `Endpoint ${method} ${pathname} tidak ditemukan.` }, 404);
   },
 });
 
-console.log(`[BengkelStock API] Server berjalan di http://localhost:${PORT} (SQLite: ${SQLITE_PATH})`);
+console.log(`[BengkelStock API] Server berjalan di http://0.0.0.0:${PORT} (SQLite: ${SQLITE_PATH})`);
